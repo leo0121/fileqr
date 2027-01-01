@@ -1,0 +1,2571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FileQR · 跨平台文件转二维码工具</title>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-soft: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --success: #059669;
+    --success-soft: #ecfdf5;
+    --warn: #d97706;
+    --warn-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --radius: 14px;
+    --radius-sm: 9px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 16px rgba(15, 23, 42, 0.04);
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .app-shell {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 18px 16px 40px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .brand-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #2563eb, #0f172a);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.22);
+  }
+
+  .brand-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .brand-sub {
+    margin: 1px 0 0;
+    font-size: 12.5px;
+    color: var(--text-soft);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--success-soft);
+    color: var(--success);
+    border: 1px solid #a7f3d0;
+  }
+
+  .badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* Main Tabs */
+  .tabs {
+    display: inline-flex;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 4px;
+    border-radius: 12px;
+    gap: 4px;
+  }
+
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 8px 15px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+  }
+
+  .tab-btn:hover { color: var(--text); }
+
+  .tab-btn.active {
+    background: var(--surface);
+    color: var(--primary);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  /* Layout Grid */
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 840px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  /* Mode Pills */
+  .seg-group {
+    display: inline-flex;
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .seg-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+
+  /* Dropzone */
+  .dropzone {
+    border: 2px dashed var(--border-strong);
+    border-radius: 12px;
+    padding: 22px 16px;
+    text-align: center;
+    background: #fafcff;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    position: relative;
+  }
+
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  .dropzone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .dropzone-icon {
+    width: 40px;
+    height: 40px;
+    margin: 0 auto 8px;
+    border-radius: 10px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .dropzone-main {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0 0 3px;
+  }
+
+  .dropzone-sub {
+    font-size: 12px;
+    color: var(--text-soft);
+    margin: 0;
+  }
+
+  .file-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+
+  .file-chip-info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .file-chip-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-chip-meta {
+    font-size: 12px;
+    color: var(--text-soft);
+    font-family: var(--font-mono);
+  }
+
+  /* Textarea & Inputs */
+  .text-input {
+    width: 100%;
+    min-height: 120px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--text);
+    background: var(--surface);
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .text-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+
+  .name-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: center;
+  }
+
+  .small-input {
+    flex: 1;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 13px;
+    font-family: var(--font-mono);
+    color: var(--text);
+    outline: none;
+  }
+
+  .small-input:focus { border-color: var(--primary); }
+
+  /* Controls Section */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  @media (max-width: 500px) {
+    .controls-grid { grid-template-columns: 1fr; }
+  }
+
+  .ctrl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .ctrl-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .ctrl-val {
+    font-family: var(--font-mono);
+    color: var(--primary);
+    font-weight: 700;
+  }
+
+  .pill-row {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .pill-opt {
+    flex: 1;
+    min-width: 48px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-muted);
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.14s ease;
+  }
+
+  .pill-opt:hover { border-color: var(--primary); color: var(--primary); }
+
+  .pill-opt.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  /* Toggle Switch */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--surface-2);
+  }
+
+  .toggle-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .toggle-hint {
+    font-size: 11.5px;
+    color: var(--text-soft);
+    display: block;
+    font-weight: 400;
+  }
+
+  .switch {
+    position: relative;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: #cbd5e1;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: 0.18s;
+  }
+
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #fff;
+    transition: 0.18s;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+
+  .switch input:checked + .slider { background: var(--primary); }
+  .switch input:checked + .slider::before { transform: translateX(18px); }
+
+  /* Stats Strip */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  @media (max-width: 520px) {
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .stat-box {
+    background: var(--surface-2);
+    border-radius: 9px;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+  }
+
+  .stat-k {
+    font-size: 11px;
+    color: var(--text-soft);
+    margin-bottom: 2px;
+  }
+
+  .stat-v {
+    font-size: 14px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Alert Banner */
+  .notice {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    display: none;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .notice.show { display: flex; }
+  .notice.warn { background: var(--warn-soft); color: #92400e; border: 1px solid #fde68a; }
+  .notice.danger { background: var(--danger-soft); color: #991b1b; border: 1px solid #fecaca; }
+  .notice.info { background: var(--primary-soft); color: #1e40af; border: 1px solid #bfdbfe; }
+  .notice.success { background: var(--success-soft); color: #065f46; border: 1px solid #a7f3d0; }
+
+  /* QR Stage */
+  .qr-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .qr-frame-wrap {
+    width: 100%;
+    max-width: 360px;
+    aspect-ratio: 1 / 1;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.03), 0 6px 20px rgba(15, 23, 42, 0.06);
+    position: relative;
+  }
+
+  #qrCanvas {
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    display: block;
+  }
+
+  .qr-meta-bar {
+    width: 100%;
+    max-width: 360px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+  }
+
+  .playback-box {
+    width: 100%;
+    max-width: 360px;
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 11px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+
+  .playback-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 13px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+
+  .btn:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: #fafcff;
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: #fff;
+  }
+
+  .btn-success {
+    background: var(--success);
+    border-color: var(--success);
+    color: #fff;
+  }
+
+  .btn-success:hover:not(:disabled) {
+    background: #047857;
+    border-color: #047857;
+    color: #fff;
+  }
+
+  .btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+    border-radius: 7px;
+  }
+
+  .action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    width: 100%;
+    max-width: 360px;
+  }
+
+  .action-row .btn { flex: 1; }
+
+  /* Receiver */
+  .video-box {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    max-height: 280px;
+    background: #0f172a;
+    border-radius: 11px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+
+  .video-box video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: none;
+  }
+
+  .video-box.streaming video { display: block; }
+  .video-box.streaming .video-placeholder { display: none; }
+
+  .scan-guide {
+    position: absolute;
+    width: 56%;
+    aspect-ratio: 1 / 1;
+    border: 2px solid rgba(56, 189, 248, 0.85);
+    border-radius: 12px;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.35);
+    display: none;
+    pointer-events: none;
+  }
+
+  .video-box.streaming .scan-guide { display: block; }
+  .scan-guide.hit {
+    border-color: #10b981;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.35), inset 0 0 18px rgba(16, 185, 129, 0.45);
+  }
+
+  .chunk-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+    gap: 5px;
+    margin-top: 10px;
+    max-height: 180px;
+    overflow-y: auto;
+    padding: 4px 2px;
+  }
+
+  .chunk-cell {
+    height: 26px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    color: var(--text-soft);
+    border: 1px solid var(--border);
+  }
+
+  .chunk-cell.done {
+    background: var(--success-soft);
+    color: var(--success);
+    border-color: #6ee7b7;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+    margin: 8px 0;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #2563eb, #10b981);
+    transition: width 0.2s ease;
+  }
+
+  .preview-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    display: none;
+  }
+
+  .preview-box.show { display: block; }
+
+  /* Fullscreen Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.88);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 18px;
+  }
+
+  .modal-backdrop.open { display: flex; }
+
+  .modal-card {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 20px;
+    max-width: 540px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  #modalQrCanvas {
+    width: min(82vw, 440px);
+    height: min(82vw, 440px);
+    image-rendering: pixelated;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #0f172a;
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 1100;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h1"></path>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">
+          FileQR 文件二维码工具
+          <span class="badge"><span class="badge-dot"></span>全平台扫码支持</span>
+        </h1>
+        <p class="brand-sub">支持静态单码、动态分片轮播、Gzip 压缩与 CRC32 校验；iOS / Windows / Android 均可直接扫码还原</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" id="tabSend" role="tab" aria-selected="true">
+        发送端 · 生成二维码
+      </button>
+      <button type="button" class="tab-btn" id="tabRecv" role="tab" aria-selected="false">
+        接收端 · 扫描还原
+      </button>
+    </nav>
+  </header>
+
+  <!-- SEND VIEW -->
+  <section id="panelSend" class="view-panel active">
+    <div class="grid-2">
+      <!-- Left: Input & Settings -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">1. 选择文件或文本</h2>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" id="modeFileBtn">上传文件</button>
+            <button type="button" class="seg-btn" id="modeTextBtn">输入文本</button>
+          </div>
+        </div>
+
+        <div id="fileInputArea">
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="filePicker" aria-label="选择要转换的文件" />
+            <div class="dropzone-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
+            <p class="dropzone-main">点击选择文件，或拖拽到此处</p>
+            <p class="dropzone-sub">建议 100 KB 以内（最高支持 512 KB，大文件帧数较多）</p>
+          </div>
+
+          <div class="file-chip" id="fileChip">
+            <div class="file-chip-info">
+              <div class="file-chip-name" id="fileNameDisplay">sample-config.json</div>
+              <div class="file-chip-meta" id="fileMetaDisplay">示例文件 · 0 B</div>
+            </div>
+            <button type="button" class="btn btn-sm" id="loadSampleBtn">载入示例</button>
+          </div>
+        </div>
+
+        <div id="textInputArea" class="hidden">
+          <textarea class="text-input" id="textSource" placeholder="在此粘贴文本、配置、代码片段或密钥..."></textarea>
+          <div class="name-row">
+            <input type="text" class="small-input" id="textFileName" value="note.txt" placeholder="保存文件名，如 note.txt" />
+            <button type="button" class="btn btn-sm btn-primary" id="applyTextBtn">生成二维码</button>
+          </div>
+        </div>
+
+        <div class="controls-grid">
+          <div class="ctrl-group">
+            <div class="ctrl-label">
+              <span>单片数据容量</span>
+              <span class="ctrl-val" id="chunkSizeVal">350 B</span>
+            </div>
+            <div class="pill-row" id="chunkSizePills">
+              <button type="button" class="pill-opt" data-size="150">150B</button>
+              <button type="button" class="pill-opt active" data-size="350">350B</button>
+              <button type="button" class="pill-opt" data-size="600">600B</button>
+              <button type="button" class="pill-opt" data-size="1000">1KB</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">
+              <span>容错等级 (ECC)</span>
+              <span class="ctrl-val" id="eccVal">M (15%)</span>
+            </div>
+            <div class="pill-row" id="eccPills">
+              <button type="button" class="pill-opt" data-ecc="L">L</button>
+              <button type="button" class="pill-opt active" data-ecc="M">M</button>
+              <button type="button" class="pill-opt" data-ecc="Q">Q</button>
+              <button type="button" class="pill-opt" data-ecc="H">H</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ctrl-group" style="margin-top: 12px;">
+          <div class="ctrl-label">
+            <span>动态轮播速度</span>
+            <span class="ctrl-val" id="fpsVal">5 帧/秒</span>
+          </div>
+          <input type="range" id="fpsRange" min="1" max="15" value="5" />
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <span class="toggle-text">启用 Gzip 压缩</span>
+            <span class="toggle-hint">文本、代码和 JSON 通常可减少 40%~70% 帧数</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="gzipToggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row" id="rawTextToggleRow">
+          <div>
+            <span class="toggle-text">纯文本直出模式（单码）</span>
+            <span class="toggle-hint">仅在输入文本且能装进单张码时生效，微信/相机可直接读取内容</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="rawTextToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-k">原始体积</div>
+            <div class="stat-v" id="statOrig">0 B</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-k">编码后体积</div>
+            <div class="stat-v" id="statPayload">0 B</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-k">总帧数</div>
+            <div class="stat-v" id="statFrames">1 帧</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-k">CRC32 校验</div>
+            <div class="stat-v" id="statCrc">--------</div>
+          </div>
+        </div>
+
+        <div class="notice warn" id="sendNotice"></div>
+      </div>
+
+      <!-- Right: QR Display & Player -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">2. 二维码输出区</h2>
+          <span class="ctrl-val" id="frameBadge">第 1 / 1 帧</span>
+        </div>
+
+        <div class="qr-stage">
+          <div class="qr-frame-wrap">
+            <canvas id="qrCanvas" width="320" height="320"></canvas>
+          </div>
+
+          <div class="qr-meta-bar">
+            <span id="qrVersionInfo">QR v-- · ECC M</span>
+            <span id="qrEstTime">预计耗时: 即时</span>
+          </div>
+
+          <div class="playback-box" id="playbackBox">
+            <div class="playback-row">
+              <button type="button" class="btn btn-sm" id="prevFrameBtn">上一帧</button>
+              <button type="button" class="btn btn-sm btn-primary" id="playPauseBtn">开始轮播</button>
+              <button type="button" class="btn btn-sm" id="nextFrameBtn">下一帧</button>
+              <button type="button" class="btn btn-sm" id="fullscreenBtn">放大全屏</button>
+            </div>
+            <input type="range" id="frameSlider" min="1" max="1" value="1" />
+          </div>
+
+          <div class="action-row">
+            <button type="button" class="btn btn-sm" id="downloadPngBtn">下载当前 PNG</button>
+            <button type="button" class="btn btn-sm" id="copyFrameBtn">复制当前帧文本</button>
+          </div>
+          <div class="action-row" style="margin-top: 8px;">
+            <button type="button" class="btn btn-sm btn-success" id="simulateTransferBtn">一键发送到“接收端”测试还原</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECEIVE VIEW -->
+  <section id="panelRecv" class="view-panel">
+    <div class="grid-2">
+      <!-- Left: Scanner & Input -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">1. 扫描或导入分片</h2>
+          <span class="ctrl-val" id="detectorSupportBadge">检测中...</span>
+        </div>
+
+        <div class="video-box" id="videoBox">
+          <video id="cameraVideo" playsinline autoplay muted></video>
+          <div class="scan-guide" id="scanGuide"></div>
+          <div class="video-placeholder" id="videoPlaceholder">点击下方“开启摄像头扫码”，或上传二维码图片 / 粘贴扫码文本</div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;">
+          <button type="button" class="btn btn-primary btn-sm" id="toggleCameraBtn">开启摄像头扫码</button>
+          <button type="button" class="btn btn-sm hidden" id="switchCameraBtn">切换前后镜头</button>
+          <label class="btn btn-sm" style="position: relative; overflow: hidden;">
+            导入二维码图片
+            <input type="file" id="qrImagePicker" accept="image/*" multiple style="position:absolute; inset:0; opacity:0; cursor:pointer;" />
+          </label>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-label">
+            <span>手动粘贴扫码结果（支持一次粘贴多行分片）</span>
+          </div>
+          <textarea class="text-input" id="pasteFramesInput" style="min-height: 92px;" placeholder="粘贴形如 FQR1|... 的二维码内容，每行一帧..."></textarea>
+          <div style="display: flex; gap: 8px; margin-top: 8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="parsePasteBtn">解析并合并分片</button>
+            <button type="button" class="btn btn-sm" id="clearPasteBtn">清空输入框</button>
+          </div>
+        </div>
+
+        <div class="notice info" id="recvNotice"></div>
+      </div>
+
+      <!-- Right: Reassembly & Download -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">2. 重组进度与文件还原</h2>
+          <button type="button" class="btn btn-sm" id="resetRecvBtn">重置接收会话</button>
+        </div>
+
+        <div class="file-chip" style="margin-top: 0;">
+          <div class="file-chip-info">
+            <div class="file-chip-name" id="recvFileName">等待扫描第一帧...</div>
+            <div class="file-chip-meta" id="recvMeta">会话 ID: -- · 校验: --</div>
+          </div>
+          <span class="ctrl-val" id="recvProgressText">0 / 0</span>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="recvProgressFill"></div>
+        </div>
+
+        <div class="ctrl-label" style="margin-top: 10px;">
+          <span>分片接收状态（绿色表示已收到）</span>
+          <span id="recvMissingText" style="font-weight: 500; color: var(--text-soft);"></span>
+        </div>
+        <div class="chunk-grid" id="chunkGrid"></div>
+
+        <div class="notice" id="recvResultNotice"></div>
+
+        <pre class="preview-box" id="recvPreview"></pre>
+
+        <div style="display: flex; gap: 8px; margin-top: 14px;">
+          <button type="button" class="btn btn-success" id="downloadRestoredBtn" style="flex: 1;" disabled>下载还原后的文件</button>
+          <button type="button" class="btn" id="copyRestoredTextBtn" disabled>复制文本</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Fullscreen QR Modal -->
+<div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true" aria-label="放大二维码">
+  <div class="modal-card">
+    <div style="width: 100%; display: flex; justify-content: space-between; align-items: center;">
+      <strong id="modalTitle" style="font-size: 14px;">第 1 / 1 帧</strong>
+      <button type="button" class="btn btn-sm" id="closeModalBtn">关闭</button>
+    </div>
+    <canvas id="modalQrCanvas" width="440" height="440"></canvas>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="button" class="btn btn-sm" id="modalPrevBtn">上一帧</button>
+      <button type="button" class="btn btn-sm btn-primary" id="modalPlayBtn">暂停轮播</button>
+      <button type="button" class="btn btn-sm" id="modalNextBtn">下一帧</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+   * 1. Pure-JS ISO/IEC 18004 QR Code Encoder (Versions 1-40, Byte Mode, L/M/Q/H)
+   * ========================================================================= */
+  const QR = (function () {
+    // Error correction codewords per block: [L, M, Q, H] for versions 1..40 (index 1..40)
+    const ECC_CODEWORDS_PER_BLOCK = {
+      L: [-1, 7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+      M: [-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],
+      Q: [-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+      H: [-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]
+    };
+
+    const NUM_ERROR_CORRECTION_BLOCKS = {
+      L: [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],
+      M: [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],
+      Q: [-1, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],
+      H: [-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]
+    };
+
+    const FORMAT_BITS_ECC = { L: 1, M: 0, Q: 3, H: 2 };
+
+    // GF(256) multiply with primitive polynomial 0x11D
+    function gfMul(x, y) {
+      let z = 0;
+      for (let i = 7; i >= 0; i--) {
+        z = (z << 1) ^ ((z >>> 7) * 0x11D);
+        z ^= ((y >>> i) & 1) * x;
+      }
+      return z;
+    }
+
+    function rsComputeDivisor(degree) {
+      const result = new Uint8Array(degree);
+      result[degree - 1] = 1;
+      let root = 1;
+      for (let i = 0; i < degree; i++) {
+        for (let j = 0; j < degree; j++) {
+          result[j] = gfMul(result[j], root);
+          if (j + 1 < degree) result[j] ^= result[j + 1];
+        }
+        root = gfMul(root, 0x02);
+      }
+      return result;
+    }
+
+    function rsComputeRemainder(data, divisor) {
+      const result = new Uint8Array(divisor.length);
+      for (let i = 0; i < data.length; i++) {
+        const factor = data[i] ^ result[0];
+        result.copyWithin(0, 1);
+        result[result.length - 1] = 0;
+        for (let j = 0; j < divisor.length; j++) {
+          result[j] ^= gfMul(divisor[j], factor);
+        }
+      }
+      return result;
+    }
+
+    function getNumRawDataModules(ver) {
+      let result = (16 * ver + 128) * ver + 64;
+      if (ver >= 2) {
+        const numAlign = Math.floor(ver / 7) + 2;
+        result -= (25 * numAlign - 10) * numAlign - 55;
+        if (ver >= 7) result -= 36;
+      }
+      return result;
+    }
+
+    function getNumDataCodewords(ver, ecc) {
+      return Math.floor(getNumRawDataModules(ver) / 8) -
+        ECC_CODEWORDS_PER_BLOCK[ecc][ver] * NUM_ERROR_CORRECTION_BLOCKS[ecc][ver];
+    }
+
+    function getAlignmentPatternPositions(ver) {
+      if (ver === 1) return [];
+      const numAlign = Math.floor(ver / 7) + 2;
+      const step = (ver === 32) ? 26 : Math.ceil((ver * 4 + 4) / (numAlign * 2 - 2)) * 2;
+      const result = [6];
+      for (let pos = ver * 4 + 10; result.length < numAlign; pos -= step) {
+        result.splice(1, 0, pos);
+      }
+      return result;
+    }
+
+    function encodeText(text, ecc) {
+      const bytes = new TextEncoder().encode(text);
+      return encodeBytes(bytes, ecc);
+    }
+
+    function encodeBytes(bytes, ecc) {
+      let version = -1;
+      for (let v = 1; v <= 40; v++) {
+        const ccBits = v <= 9 ? 8 : 16;
+        const neededBits = 4 + ccBits + bytes.length * 8;
+        if (neededBits <= getNumDataCodewords(v, ecc) * 8) {
+          version = v;
+          break;
+        }
+      }
+      if (version === -1) {
+        throw new Error('单帧数据超过二维码最大容量，请调小单片容量或降低容错等级');
+      }
+
+      const dataCapacityBytes = getNumDataCodewords(version, ecc);
+      const ccBits = version <= 9 ? 8 : 16;
+
+      // Build bit buffer
+      const bits = [];
+      const appendBits = (val, len) => {
+        for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+      };
+
+      appendBits(0b0100, 4); // Byte mode
+      appendBits(bytes.length, ccBits);
+      for (let i = 0; i < bytes.length; i++) appendBits(bytes[i], 8);
+
+      // Terminator & padding
+      const capacityBits = dataCapacityBytes * 8;
+      appendBits(0, Math.min(4, capacityBits - bits.length));
+      appendBits(0, (8 - (bits.length % 8)) % 8);
+      for (let padByte = 0xEC; bits.length < capacityBits; padByte ^= 0xEC ^ 0x11) {
+        appendBits(padByte, 8);
+      }
+
+      const dataCodewords = new Uint8Array(dataCapacityBytes);
+      for (let i = 0; i < bits.length; i++) {
+        dataCodewords[i >>> 3] |= bits[i] << (7 - (i & 7));
+      }
+
+      const allCodewords = addEccAndInterleave(dataCodewords, version, ecc);
+      const size = version * 4 + 17;
+      const modules = Array.from({ length: size }, () => new Uint8Array(size));
+      const isFunction = Array.from({ length: size }, () => new Uint8Array(size));
+
+      drawFunctionPatterns(modules, isFunction, version, ecc);
+      drawCodewords(modules, isFunction, allCodewords);
+
+      // Choose best mask 0..7
+      let bestMask = 0;
+      let minPenalty = Infinity;
+      for (let mask = 0; mask < 8; mask++) {
+        applyMask(modules, isFunction, mask);
+        drawFormatBits(modules, isFunction, ecc, mask);
+        const penalty = getPenaltyScore(modules);
+        if (penalty < minPenalty) {
+          minPenalty = penalty;
+          bestMask = mask;
+        }
+        applyMask(modules, isFunction, mask); // undo
+      }
+
+      applyMask(modules, isFunction, bestMask);
+      drawFormatBits(modules, isFunction, ecc, bestMask);
+
+      return { version, size, ecc, modules };
+    }
+
+    function addEccAndInterleave(data, ver, ecc) {
+      const numBlocks = NUM_ERROR_CORRECTION_BLOCKS[ecc][ver];
+      const blockEccLen = ECC_CODEWORDS_PER_BLOCK[ecc][ver];
+      const rawCodewords = Math.floor(getNumRawDataModules(ver) / 8);
+      const numShortBlocks = numBlocks - (rawCodewords % numBlocks);
+      const shortBlockLen = Math.floor(rawCodewords / numBlocks);
+
+      const blocks = [];
+      const rsDiv = rsComputeDivisor(blockEccLen);
+      let k = 0;
+      for (let i = 0; i < numBlocks; i++) {
+        const datLen = shortBlockLen - blockEccLen + (i < numShortBlocks ? 0 : 1);
+        const dat = data.subarray(k, k + datLen);
+        k += datLen;
+        const ec = rsComputeRemainder(dat, rsDiv);
+        blocks.push({ dat, ec });
+      }
+
+      const result = new Uint8Array(rawCodewords);
+      let idx = 0;
+      const maxDatLen = shortBlockLen - blockEccLen + 1;
+      for (let i = 0; i < maxDatLen; i++) {
+        for (let j = 0; j < blocks.length; j++) {
+          if (i < blocks[j].dat.length) result[idx++] = blocks[j].dat[i];
+        }
+      }
+      for (let i = 0; i < blockEccLen; i++) {
+        for (let j = 0; j < blocks.length; j++) {
+          result[idx++] = blocks[j].ec[i];
+        }
+      }
+      return result;
+    }
+
+    function setFunctionModule(modules, isFunction, x, y, isDark) {
+      modules[y][x] = isDark ? 1 : 0;
+      isFunction[y][x] = 1;
+    }
+
+    function drawFinderPattern(modules, isFunction, cx, cy) {
+      const size = modules.length;
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const xx = cx + dx, yy = cy + dy;
+          if (xx >= 0 && xx < size && yy >= 0 && yy < size) {
+            const dist = Math.max(Math.abs(dx), Math.abs(dy));
+            setFunctionModule(modules, isFunction, xx, yy, dist !== 2 && dist !== 4);
+          }
+        }
+      }
+    }
+
+    function drawAlignmentPattern(modules, isFunction, cx, cy) {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          setFunctionModule(modules, isFunction, cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        }
+      }
+    }
+
+    function drawFormatBits(modules, isFunction, ecc, mask) {
+      const size = modules.length;
+      const data = (FORMAT_BITS_ECC[ecc] << 3) | mask;
+      let rem = data;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const bits = ((data << 10) | rem) ^ 0x5412;
+
+      for (let i = 0; i <= 5; i++) setFunctionModule(modules, isFunction, 8, i, ((bits >>> i) & 1) !== 0);
+      setFunctionModule(modules, isFunction, 8, 7, ((bits >>> 6) & 1) !== 0);
+      setFunctionModule(modules, isFunction, 8, 8, ((bits >>> 7) & 1) !== 0);
+      setFunctionModule(modules, isFunction, 7, 8, ((bits >>> 8) & 1) !== 0);
+      for (let i = 9; i < 15; i++) setFunctionModule(modules, isFunction, 14 - i, 8, ((bits >>> i) & 1) !== 0);
+
+      for (let i = 0; i < 8; i++) setFunctionModule(modules, isFunction, size - 1 - i, 8, ((bits >>> i) & 1) !== 0);
+      for (let i = 8; i < 15; i++) setFunctionModule(modules, isFunction, 8, size - 15 + i, ((bits >>> i) & 1) !== 0);
+      setFunctionModule(modules, isFunction, 8, size - 8, true);
+    }
+
+    function drawVersionBits(modules, isFunction, ver) {
+      if (ver < 7) return;
+      const size = modules.length;
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const bits = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) {
+        const bit = ((bits >>> i) & 1) !== 0;
+        const a = size - 11 + (i % 3);
+        const b = Math.floor(i / 3);
+        setFunctionModule(modules, isFunction, a, b, bit);
+        setFunctionModule(modules, isFunction, b, a, bit);
+      }
+    }
+
+    function drawFunctionPatterns(modules, isFunction, ver, ecc) {
+      const size = modules.length;
+      for (let i = 0; i < size; i++) {
+        setFunctionModule(modules, isFunction, 6, i, i % 2 === 0);
+        setFunctionModule(modules, isFunction, i, 6, i % 2 === 0);
+      }
+      drawFinderPattern(modules, isFunction, 3, 3);
+      drawFinderPattern(modules, isFunction, size - 4, 3);
+      drawFinderPattern(modules, isFunction, 3, size - 4);
+
+      const alignPos = getAlignmentPatternPositions(ver);
+      const numAlign = alignPos.length;
+      for (let i = 0; i < numAlign; i++) {
+        for (let j = 0; j < numAlign; j++) {
+          if (!((i === 0 && j === 0) || (i === 0 && j === numAlign - 1) || (i === numAlign - 1 && j === 0))) {
+            drawAlignmentPattern(modules, isFunction, alignPos[i], alignPos[j]);
+          }
+        }
+      }
+      drawFormatBits(modules, isFunction, ecc, 0);
+      drawVersionBits(modules, isFunction, ver);
+    }
+
+    function drawCodewords(modules, isFunction, data) {
+      const size = modules.length;
+      let bitIdx = 0;
+      const totalBits = data.length * 8;
+      for (let right = size - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (let vert = 0; vert < size; vert++) {
+          for (let j = 0; j < 2; j++) {
+            const x = right - j;
+            const upward = ((right + 1) & 2) === 0;
+            const y = upward ? size - 1 - vert : vert;
+            if (!isFunction[y][x] && bitIdx < totalBits) {
+              modules[y][x] = (data[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
+              bitIdx++;
+            }
+          }
+        }
+      }
+    }
+
+    function applyMask(modules, isFunction, mask) {
+      const size = modules.length;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (isFunction[y][x]) continue;
+          let invert = false;
+          switch (mask) {
+            case 0: invert = (x + y) % 2 === 0; break;
+            case 1: invert = y % 2 === 0; break;
+            case 2: invert = x % 3 === 0; break;
+            case 3: invert = (x + y) % 3 === 0; break;
+            case 4: invert = (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; break;
+            case 5: invert = ((x * y) % 2 + (x * y) % 3) === 0; break;
+            case 6: invert = (((x * y) % 2 + (x * y) % 3) % 2) === 0; break;
+            case 7: invert = (((x + y) % 2 + (x * y) % 3) % 2) === 0; break;
+          }
+          if (invert) modules[y][x] ^= 1;
+        }
+      }
+    }
+
+    function getPenaltyScore(modules) {
+      const size = modules.length;
+      let score = 0;
+
+      // Rule 1: Adjacent modules in row/col in same color
+      for (let y = 0; y < size; y++) {
+        let runColor = modules[y][0], runLen = 1;
+        for (let x = 1; x < size; x++) {
+          if (modules[y][x] === runColor) {
+            runLen++;
+            if (runLen === 5) score += 3;
+            else if (runLen > 5) score += 1;
+          } else {
+            runColor = modules[y][x];
+            runLen = 1;
+          }
+        }
+      }
+      for (let x = 0; x < size; x++) {
+        let runColor = modules[0][x], runLen = 1;
+        for (let y = 1; y < size; y++) {
+          if (modules[y][x] === runColor) {
+            runLen++;
+            if (runLen === 5) score += 3;
+            else if (runLen > 5) score += 1;
+          } else {
+            runColor = modules[y][x];
+            runLen = 1;
+          }
+        }
+      }
+
+      // Rule 2: 2x2 blocks of same color
+      for (let y = 0; y < size - 1; y++) {
+        for (let x = 0; x < size - 1; x++) {
+          const c = modules[y][x];
+          if (c === modules[y][x + 1] && c === modules[y + 1][x] && c === modules[y + 1][x + 1]) {
+            score += 3;
+          }
+        }
+      }
+
+      // Rule 3: Finder-like patterns
+      const matchPattern = (arr, idx) => {
+        // 10111010000 or 00001011101
+        if (idx + 11 > arr.length) return false;
+        const p1 = arr[idx] === 1 && arr[idx+1] === 0 && arr[idx+2] === 1 && arr[idx+3] === 1 && arr[idx+4] === 1 && arr[idx+5] === 0 && arr[idx+6] === 1 && arr[idx+7] === 0 && arr[idx+8] === 0 && arr[idx+9] === 0 && arr[idx+10] === 0;
+        const p2 = arr[idx] === 0 && arr[idx+1] === 0 && arr[idx+2] === 0 && arr[idx+3] === 0 && arr[idx+4] === 1 && arr[idx+5] === 0 && arr[idx+6] === 1 && arr[idx+7] === 1 && arr[idx+8] === 1 && arr[idx+9] === 0 && arr[idx+10] === 1;
+        return p1 || p2;
+      };
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x <= size - 11; x++) {
+          if (matchPattern(modules[y], x)) score += 40;
+        }
+      }
+      const col = new Uint8Array(size);
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) col[y] = modules[y][x];
+        for (let y = 0; y <= size - 11; y++) {
+          if (matchPattern(col, y)) score += 40;
+        }
+      }
+
+      // Rule 4: Dark module balance
+      let dark = 0;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) dark += modules[y][x];
+      }
+      const total = size * size;
+      const k = Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1;
+      score += Math.max(0, k) * 10;
+
+      return score;
+    }
+
+    function drawToCanvas(qrObj, canvas, border) {
+      const quiet = border !== undefined ? border : 4;
+      const size = qrObj.size;
+      const totalModules = size + quiet * 2;
+      const targetPx = Math.max(canvas.width || 320, 320);
+      const scale = Math.max(1, Math.floor(targetPx / totalModules));
+      const actualPx = totalModules * scale;
+
+      canvas.width = actualPx;
+      canvas.height = actualPx;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, actualPx, actualPx);
+      ctx.fillStyle = '#000000';
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (qrObj.modules[y][x]) {
+            ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+          }
+        }
+      }
+    }
+
+    return { encodeText, encodeBytes, drawToCanvas };
+  })();
+
+  /* =========================================================================
+   * 2. Utilities: CRC32, Base64, Gzip (native CompressionStream with fallback)
+   * ========================================================================= */
+  const CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32Hex(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    return ((crc ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function gzipCompress(bytes) {
+    if (typeof CompressionStream === 'undefined') return null;
+    try {
+      const cs = new CompressionStream('gzip');
+      const writer = cs.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const buf = await new Response(cs.readable).arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function gzipDecompress(bytes) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('当前浏览器不支持 Gzip 解压，请在发送端关闭 Gzip 压缩后重试');
+    }
+    const ds = new DecompressionStream('gzip');
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(ds.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function genSessionId() {
+    return Math.random().toString(36).slice(2, 6).toUpperCase();
+  }
+
+  /* =========================================================================
+   * 3. App State
+   * ========================================================================= */
+  const MAX_FILE_BYTES = 512 * 1024; // 512 KB cap for smooth browser UX
+  const state = {
+    inputMode: 'file', // 'file' | 'text'
+    fileName: 'sample-config.json',
+    rawBytes: new Uint8Array(0),
+    chunkSize: 350,
+    ecc: 'M',
+    fps: 5,
+    useGzip: true,
+    rawTextMode: false,
+
+    frames: [],       // string[]
+    qrCache: [],      // cached QR objects
+    currentIndex: 0,
+    playing: false,
+    playTimer: null,
+    crc: '--------',
+    encodedSize: 0,
+    actualCompressed: false,
+    modalOpen: false,
+
+    // Receiver state
+    recvSessionId: null,
+    recvFileName: '',
+    recvTotal: 0,
+    recvFlags: '',
+    recvCrc: '',
+    recvChunks: new Map(), // 1-based index -> b64 string
+    restoredBytes: null,
+    restoredValid: false,
+    cameraStream: null,
+    scanRaf: null,
+    detector: null,
+    useJsQR: false,
+    facingMode: 'environment',
+    scanCanvas: null,
+    scanCtx: null,
+    lastScanTs: 0
+  };
+
+  /* =========================================================================
+   * 4. DOM References
+   * ========================================================================= */
+  const $ = (id) => document.getElementById(id);
+
+  const tabSend = $('tabSend');
+  const tabRecv = $('tabRecv');
+  const panelSend = $('panelSend');
+  const panelRecv = $('panelRecv');
+
+  const modeFileBtn = $('modeFileBtn');
+  const modeTextBtn = $('modeTextBtn');
+  const fileInputArea = $('fileInputArea');
+  const textInputArea = $('textInputArea');
+  const dropzone = $('dropzone');
+  const filePicker = $('filePicker');
+  const fileNameDisplay = $('fileNameDisplay');
+  const fileMetaDisplay = $('fileMetaDisplay');
+  const loadSampleBtn = $('loadSampleBtn');
+  const textSource = $('textSource');
+  const textFileName = $('textFileName');
+  const applyTextBtn = $('applyTextBtn');
+
+  const chunkSizePills = $('chunkSizePills');
+  const chunkSizeVal = $('chunkSizeVal');
+  const eccPills = $('eccPills');
+  const eccVal = $('eccVal');
+  const fpsRange = $('fpsRange');
+  const fpsVal = $('fpsVal');
+  const gzipToggle = $('gzipToggle');
+  const rawTextToggle = $('rawTextToggle');
+
+  const statOrig = $('statOrig');
+  const statPayload = $('statPayload');
+  const statFrames = $('statFrames');
+  const statCrc = $('statCrc');
+  const sendNotice = $('sendNotice');
+
+  const frameBadge = $('frameBadge');
+  const qrCanvas = $('qrCanvas');
+  const qrVersionInfo = $('qrVersionInfo');
+  const qrEstTime = $('qrEstTime');
+  const prevFrameBtn = $('prevFrameBtn');
+  const playPauseBtn = $('playPauseBtn');
+  const nextFrameBtn = $('nextFrameBtn');
+  const fullscreenBtn = $('fullscreenBtn');
+  const frameSlider = $('frameSlider');
+  const downloadPngBtn = $('downloadPngBtn');
+  const copyFrameBtn = $('copyFrameBtn');
+  const simulateTransferBtn = $('simulateTransferBtn');
+
+  const qrModal = $('qrModal');
+  const modalTitle = $('modalTitle');
+  const modalQrCanvas = $('modalQrCanvas');
+  const closeModalBtn = $('closeModalBtn');
+  const modalPrevBtn = $('modalPrevBtn');
+  const modalPlayBtn = $('modalPlayBtn');
+  const modalNextBtn = $('modalNextBtn');
+
+  // Receiver DOM
+  const detectorSupportBadge = $('detectorSupportBadge');
+  const videoBox = $('videoBox');
+  const cameraVideo = $('cameraVideo');
+  const scanGuide = $('scanGuide');
+  const toggleCameraBtn = $('toggleCameraBtn');
+  const switchCameraBtn = $('switchCameraBtn');
+  const qrImagePicker = $('qrImagePicker');
+  const pasteFramesInput = $('pasteFramesInput');
+  const parsePasteBtn = $('parsePasteBtn');
+  const clearPasteBtn = $('clearPasteBtn');
+  const recvNotice = $('recvNotice');
+  const resetRecvBtn = $('resetRecvBtn');
+  const recvFileNameEl = $('recvFileName');
+  const recvMetaEl = $('recvMeta');
+  const recvProgressText = $('recvProgressText');
+  const recvProgressFill = $('recvProgressFill');
+  const recvMissingText = $('recvMissingText');
+  const chunkGrid = $('chunkGrid');
+  const recvResultNotice = $('recvResultNotice');
+  const recvPreview = $('recvPreview');
+  const downloadRestoredBtn = $('downloadRestoredBtn');
+  const copyRestoredTextBtn = $('copyRestoredTextBtn');
+
+  const toastEl = $('toast');
+  let toastTimer = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  function showNotice(el, type, msg) {
+    if (!msg) {
+      el.className = 'notice';
+      el.textContent = '';
+      return;
+    }
+    el.className = 'notice show ' + type;
+    el.textContent = msg;
+  }
+
+  /* =========================================================================
+   * 5. Sender Logic: Build Frames & Render QR
+   * ========================================================================= */
+  async function rebuildFrames() {
+    stopPlayback();
+    state.qrCache = [];
+    state.currentIndex = 0;
+
+    const raw = state.rawBytes;
+    statOrig.textContent = formatBytes(raw.length);
+    state.crc = crc32Hex(raw);
+    statCrc.textContent = state.crc;
+    showNotice(sendNotice, '', '');
+
+    if (!raw.length) {
+      state.frames = [];
+      statPayload.textContent = '0 B';
+      statFrames.textContent = '0 帧';
+      frameBadge.textContent = '无内容';
+      return;
+    }
+
+    // Raw text single-QR mode
+    if (state.rawTextMode) {
+      const text = new TextDecoder().decode(raw);
+      try {
+        const testQr = QR.encodeText(text, state.ecc);
+        state.frames = [text];
+        state.qrCache[0] = testQr;
+        state.encodedSize = raw.length;
+        state.actualCompressed = false;
+        statPayload.textContent = formatBytes(raw.length);
+        statFrames.textContent = '1 帧 (直出)';
+        updatePlaybackUI();
+        renderCurrentFrame();
+        return;
+      } catch (err) {
+        showNotice(sendNotice, 'warn', '文本超出单张二维码上限，已自动切换为分片协议模式。');
+      }
+    }
+
+    // Protocol mode: FQR1|<sid>|<idx>/<total>|<flags>|<crc32>|<name_b64>|<chunk_b64>
+    let payload = raw;
+    let compressed = false;
+    if (state.useGzip && raw.length > 64) {
+      const gz = await gzipCompress(raw);
+      if (gz && gz.length < raw.length) {
+        payload = gz;
+        compressed = true;
+      }
+    }
+    state.actualCompressed = compressed;
+    state.encodedSize = payload.length;
+
+    const b64All = bytesToBase64(payload);
+    const sid = genSessionId();
+    const flags = compressed ? 'gz' : 'raw';
+    const nameB64 = bytesToBase64(new TextEncoder().encode(state.fileName || 'file.bin'));
+
+    // Determine effective base64 chars per frame from chunkSize (bytes -> ~4/3 chars)
+    const b64PerFrame = Math.max(80, Math.floor(state.chunkSize * 1.33));
+    const total = Math.max(1, Math.ceil(b64All.length / b64PerFrame));
+    const frames = [];
+
+    for (let i = 0; i < total; i++) {
+      const slice = b64All.slice(i * b64PerFrame, (i + 1) * b64PerFrame);
+      // Include filename on frame 1 and every 5th frame so out-of-order scanning recovers name quickly
+      const fnameField = (i === 0 || i % 5 === 0) ? nameB64 : '';
+      frames.push(`FQR1|${sid}|${i + 1}/${total}|${flags}|${state.crc}|${fnameField}|${slice}`);
+    }
+
+    state.frames = frames;
+    statPayload.textContent = formatBytes(payload.length) + (compressed ? ' (gz)' : '');
+    statFrames.textContent = total + ' 帧';
+
+    if (total > 80) {
+      showNotice(sendNotice, 'warn', `当前共 ${total} 帧，扫码耗时较长。建议增大单片容量、开启 Gzip 或适当调低容错等级。`);
+    }
+
+    updatePlaybackUI();
+    renderCurrentFrame();
+
+    // Auto-start playback for multi-frame files
+    if (total > 1) {
+      startPlayback();
+    }
+  }
+
+  function getQrForIndex(idx) {
+    if (state.qrCache[idx]) return state.qrCache[idx];
+    const qr = QR.encodeText(state.frames[idx], state.ecc);
+    state.qrCache[idx] = qr;
+    return qr;
+  }
+
+  function renderCurrentFrame() {
+    if (!state.frames.length) return;
+    const total = state.frames.length;
+    const idx = Math.max(0, Math.min(state.currentIndex, total - 1));
+    state.currentIndex = idx;
+
+    try {
+      const qr = getQrForIndex(idx);
+      QR.drawToCanvas(qr, qrCanvas, 4);
+      if (state.modalOpen) {
+        QR.drawToCanvas(qr, modalQrCanvas, 4);
+        modalTitle.textContent = `第 ${idx + 1} / ${total} 帧 · ${state.fileName}`;
+      }
+      frameBadge.textContent = total === 1 ? '单帧直出 (1 / 1)' : `第 ${idx + 1} / ${total} 帧`;
+      qrVersionInfo.textContent = `QR v${qr.version} (${qr.size}×${qr.size}) · ECC ${state.ecc}`;
+      const estSec = total === 1 ? 0 : Math.ceil(total / state.fps);
+      qrEstTime.textContent = total === 1 ? '预计耗时: 即时' : `单轮轮播: ~${estSec} 秒`;
+      frameSlider.value = String(idx + 1);
+    } catch (err) {
+      stopPlayback();
+      showNotice(sendNotice, 'danger', err.message || '生成二维码失败，请尝试减小单片容量。');
+    }
+  }
+
+  function updatePlaybackUI() {
+    const total = state.frames.length;
+    frameSlider.min = '1';
+    frameSlider.max = String(Math.max(1, total));
+    frameSlider.value = String(state.currentIndex + 1);
+    const multi = total > 1;
+    prevFrameBtn.disabled = !multi;
+    nextFrameBtn.disabled = !multi;
+    playPauseBtn.disabled = !multi;
+    frameSlider.disabled = !multi;
+    modalPrevBtn.disabled = !multi;
+    modalNextBtn.disabled = !multi;
+    modalPlayBtn.disabled = !multi;
+    const playLabel = state.playing ? '暂停轮播' : '开始轮播';
+    playPauseBtn.textContent = playLabel;
+    modalPlayBtn.textContent = playLabel;
+  }
+
+  function startPlayback() {
+    stopPlayback();
+    if (state.frames.length <= 1) return;
+    state.playing = true;
+    updatePlaybackUI();
+    const interval = Math.max(50, Math.round(1000 / state.fps));
+    state.playTimer = setInterval(() => {
+      state.currentIndex = (state.currentIndex + 1) % state.frames.length;
+      renderCurrentFrame();
+    }, interval);
+  }
+
+  function stopPlayback() {
+    if (state.playTimer) {
+      clearInterval(state.playTimer);
+      state.playTimer = null;
+    }
+    state.playing = false;
+    updatePlaybackUI();
+  }
+
+  function loadFileObject(file) {
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      showNotice(sendNotice, 'danger', `文件体积 ${formatBytes(file.size)} 超过 512 KB 上限。二维码仅适合中小文件，请先压缩或拆分。`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.fileName = file.name;
+      state.rawBytes = new Uint8Array(reader.result);
+      fileNameDisplay.textContent = file.name;
+      fileMetaDisplay.textContent = `${formatBytes(file.size)} · ${file.type || '二进制/文本文件'}`;
+      rebuildFrames();
+      showToast('已载入文件：' + file.name);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function loadSampleFile() {
+    const sampleObj = {
+      app: 'FileQR Demo',
+      purpose: '离线文件二维码传输测试样例',
+      createdAt: '2027-01-01',
+      tips: [
+        '手机或电脑扫码后可完整还原为 JSON 文件',
+        '开启 Gzip 压缩可显著减少二维码帧数',
+        '支持 CRC32 完整性校验，防止漏帧或损坏'
+      ],
+      settings: {
+        chunkSizeBytes: 350,
+        eccLevel: 'M',
+        recommendedFps: 5
+      }
+    };
+    const sampleStr = JSON.stringify(sampleObj, null, 2);
+    state.fileName = 'sample-config.json';
+    state.rawBytes = new TextEncoder().encode(sampleStr);
+    fileNameDisplay.textContent = state.fileName;
+    fileMetaDisplay.textContent = `内置示例 · ${formatBytes(state.rawBytes.length)}`;
+    textSource.value = sampleStr;
+    textFileName.value = state.fileName;
+    rebuildFrames();
+  }
+
+  /* =========================================================================
+   * 6. Receiver Logic: Parse, Reassemble, Camera & Image Scan
+   * ========================================================================= */
+  function initBarcodeDetector() {
+    state.scanCanvas = document.createElement('canvas');
+    state.scanCtx = state.scanCanvas.getContext('2d', { willReadFrequently: true });
+
+    if ('BarcodeDetector' in window) {
+      try {
+        state.detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      } catch (e) {
+        state.detector = null;
+      }
+    }
+    state.useJsQR = typeof window.jsQR === 'function';
+
+    if (state.detector) {
+      detectorSupportBadge.textContent = '原生加速扫码就绪';
+      detectorSupportBadge.style.color = 'var(--success)';
+    } else if (state.useJsQR) {
+      detectorSupportBadge.textContent = 'jsQR 全平台扫码就绪';
+      detectorSupportBadge.style.color = 'var(--success)';
+    } else {
+      detectorSupportBadge.textContent = '离线模式 · 粘贴分片';
+      detectorSupportBadge.style.color = 'var(--warn)';
+      showNotice(recvNotice, 'info', '当前处于离线环境且浏览器不支持原生扫码：可在联网端扫码，或粘贴扫码结果到此页面还原。');
+    }
+  }
+
+  function flashScanHit() {
+    scanGuide.classList.add('hit');
+    setTimeout(() => scanGuide.classList.remove('hit'), 180);
+  }
+
+  function decodeSourceWithJsQR(source, srcWidth, srcHeight) {
+    if (typeof window.jsQR !== 'function' || !srcWidth || !srcHeight) return [];
+    const maxDim = 640;
+    const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
+    const w = Math.max(1, Math.round(srcWidth * scale));
+    const h = Math.max(1, Math.round(srcHeight * scale));
+    if (state.scanCanvas.width !== w || state.scanCanvas.height !== h) {
+      state.scanCanvas.width = w;
+      state.scanCanvas.height = h;
+    }
+    state.scanCtx.drawImage(source, 0, 0, w, h);
+    const imgData = state.scanCtx.getImageData(0, 0, w, h);
+    const code = window.jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
+    return code && code.data ? [code.data] : [];
+  }
+
+  function resetReceiver() {
+    state.recvSessionId = null;
+    state.recvFileName = '';
+    state.recvTotal = 0;
+    state.recvFlags = '';
+    state.recvCrc = '';
+    state.recvChunks.clear();
+    state.restoredBytes = null;
+    state.restoredValid = false;
+
+    recvFileNameEl.textContent = '等待扫描第一帧...';
+    recvMetaEl.textContent = '会话 ID: -- · 校验: --';
+    recvProgressText.textContent = '0 / 0';
+    recvProgressFill.style.width = '0%';
+    recvMissingText.textContent = '';
+    chunkGrid.innerHTML = '';
+    recvPreview.textContent = '';
+    recvPreview.classList.remove('show');
+    showNotice(recvResultNotice, '', '');
+    downloadRestoredBtn.disabled = true;
+    copyRestoredTextBtn.disabled = true;
+  }
+
+  async function ingestFrameString(rawLine) {
+    const line = (rawLine || '').trim();
+    if (!line) return false;
+
+    if (!line.startsWith('FQR1|')) {
+      // Treat as plain single-QR text
+      resetReceiver();
+      const bytes = new TextEncoder().encode(line);
+      state.recvSessionId = 'TEXT';
+      state.recvFileName = 'scanned-text.txt';
+      state.recvTotal = 1;
+      state.recvCrc = crc32Hex(bytes);
+      state.recvChunks.set(1, line);
+      state.restoredBytes = bytes;
+      state.restoredValid = true;
+      renderReceiverProgress();
+      showRestoredOutput(bytes, true, '已识别为纯文本单帧二维码');
+      return true;
+    }
+
+    const parts = line.split('|');
+    if (parts.length < 7) return false;
+    const [, sid, frac, flags, crc, nameB64] = parts;
+    const chunkB64 = parts.slice(6).join('|');
+    const [idxStr, totalStr] = frac.split('/');
+    const idx = parseInt(idxStr, 10);
+    const total = parseInt(totalStr, 10);
+    if (!sid || !idx || !total || idx < 1 || idx > total) return false;
+
+    // New session detected
+    if (state.recvSessionId && state.recvSessionId !== sid) {
+      resetReceiver();
+    }
+
+    state.recvSessionId = sid;
+    state.recvTotal = total;
+    state.recvFlags = flags;
+    state.recvCrc = crc;
+    if (nameB64) {
+      try {
+        state.recvFileName = new TextDecoder().decode(base64ToBytes(nameB64));
+      } catch (e) {
+        if (!state.recvFileName) state.recvFileName = 'restored.bin';
+      }
+    } else if (!state.recvFileName) {
+      state.recvFileName = 'restored.bin';
+    }
+
+    const isNew = !state.recvChunks.has(idx);
+    state.recvChunks.set(idx, chunkB64);
+    renderReceiverProgress();
+
+    if (state.recvChunks.size === state.recvTotal && !state.restoredBytes) {
+      await finalizeReassembly();
+    }
+    return isNew;
+  }
+
+  function renderReceiverProgress() {
+    const total = state.recvTotal;
+    const got = state.recvChunks.size;
+    recvFileNameEl.textContent = state.recvFileName || '未命名文件';
+    recvMetaEl.textContent = `会话 ID: ${state.recvSessionId || '--'} · 预期 CRC32: ${state.recvCrc || '--'}`;
+    recvProgressText.textContent = `${got} / ${total}`;
+    const pct = total ? Math.round((got / total) * 100) : 0;
+    recvProgressFill.style.width = pct + '%';
+
+    const missing = [];
+    const frag = document.createDocumentFragment();
+    for (let i = 1; i <= total; i++) {
+      const cell = document.createElement('div');
+      const has = state.recvChunks.has(i);
+      cell.className = 'chunk-cell' + (has ? ' done' : '');
+      cell.textContent = String(i);
+      frag.appendChild(cell);
+      if (!has) missing.push(i);
+    }
+    chunkGrid.innerHTML = '';
+    chunkGrid.appendChild(frag);
+
+    if (missing.length === 0 && total > 0) {
+      recvMissingText.textContent = '已全部收齐';
+    } else if (missing.length <= 6) {
+      recvMissingText.textContent = '缺少帧: ' + missing.join(', ');
+    } else {
+      recvMissingText.textContent = `还差 ${missing.length} 帧`;
+    }
+  }
+
+  async function finalizeReassembly() {
+    try {
+      let fullB64 = '';
+      for (let i = 1; i <= state.recvTotal; i++) {
+        fullB64 += state.recvChunks.get(i) || '';
+      }
+      let bytes = base64ToBytes(fullB64);
+      if (state.recvFlags === 'gz') {
+        bytes = await gzipDecompress(bytes);
+      }
+      const actualCrc = crc32Hex(bytes);
+      const ok = actualCrc === state.recvCrc;
+      state.restoredBytes = bytes;
+      state.restoredValid = ok;
+      stopCamera();
+      showRestoredOutput(
+        bytes,
+        ok,
+        ok
+          ? `校验通过 (CRC32: ${actualCrc})，文件完整，体积 ${formatBytes(bytes.length)}。`
+          : `校验不匹配！预期 ${state.recvCrc}，实际 ${actualCrc}，数据可能受损。`
+      );
+    } catch (err) {
+      showNotice(recvResultNotice, 'danger', '还原失败：' + (err.message || '分片数据损坏'));
+    }
+  }
+
+  function showRestoredOutput(bytes, ok, msg) {
+    showNotice(recvResultNotice, ok ? 'success' : 'danger', msg);
+    downloadRestoredBtn.disabled = false;
+
+    // Try text preview if small and mostly printable
+    let isText = false;
+    try {
+      const previewSlice = bytes.subarray(0, Math.min(bytes.length, 4000));
+      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(previewSlice);
+      if (!/[\x00-\x08\x0E-\x1F]/.test(decoded)) {
+        isText = true;
+        recvPreview.textContent = decoded + (bytes.length > 4000 ? '\n... (仅预览前 4000 字节)' : '');
+        recvPreview.classList.add('show');
+      }
+    } catch (e) {
+      isText = false;
+    }
+    if (!isText) {
+      recvPreview.classList.remove('show');
+    }
+    copyRestoredTextBtn.disabled = !isText;
+  }
+
+  async function startCameraWithFacing(facing) {
+    if (!state.detector && typeof window.jsQR !== 'function') {
+      showNotice(recvNotice, 'warn', '扫码引擎未就绪（离线模式下请直接粘贴分片文本）。');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showNotice(recvNotice, 'warn', '无法访问摄像头：请确保通过 HTTPS 或 localhost 打开页面，并授予摄像头权限。');
+      return;
+    }
+    try {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+      } catch (innerErr) {
+        // Fallback for Windows webcams that reject facingMode constraints
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      state.cameraStream = stream;
+      state.facingMode = facing;
+      cameraVideo.srcObject = stream;
+      cameraVideo.setAttribute('playsinline', 'true');
+      await cameraVideo.play();
+      videoBox.classList.add('streaming');
+      toggleCameraBtn.textContent = '关闭摄像头';
+      switchCameraBtn.classList.remove('hidden');
+      const engineName = state.detector ? '原生加速引擎' : 'jsQR 引擎';
+      showNotice(recvNotice, 'info', `摄像头已开启（${engineName}），请将发送端屏幕二维码对准取景框。`);
+      scanLoop();
+    } catch (err) {
+      showNotice(recvNotice, 'danger', '无法启动摄像头：' + (err.message || '权限被拒绝或无可用设备'));
+    }
+  }
+
+  async function toggleCamera() {
+    if (state.cameraStream) {
+      stopCamera();
+      return;
+    }
+    await startCameraWithFacing(state.facingMode);
+  }
+
+  function stopCamera() {
+    if (state.scanRaf) {
+      cancelAnimationFrame(state.scanRaf);
+      state.scanRaf = null;
+    }
+    if (state.cameraStream) {
+      state.cameraStream.getTracks().forEach((t) => t.stop());
+      state.cameraStream = null;
+    }
+    cameraVideo.srcObject = null;
+    videoBox.classList.remove('streaming');
+    toggleCameraBtn.textContent = '开启摄像头扫码';
+    switchCameraBtn.classList.add('hidden');
+  }
+
+  async function scanLoop(ts) {
+    if (!state.cameraStream) return;
+    const now = ts || performance.now();
+    // Throttle jsQR to ~15 FPS for smooth battery/CPU usage on iPhone & Windows
+    const minInterval = state.detector ? 40 : 65;
+    if (cameraVideo.readyState >= 2 && cameraVideo.videoWidth > 0 && now - state.lastScanTs >= minInterval) {
+      state.lastScanTs = now;
+      try {
+        let values = [];
+        if (state.detector) {
+          const codes = await state.detector.detect(cameraVideo);
+          values = codes.map((c) => c.rawValue).filter(Boolean);
+        } else if (typeof window.jsQR === 'function') {
+          values = decodeSourceWithJsQR(cameraVideo, cameraVideo.videoWidth, cameraVideo.videoHeight);
+        }
+        for (const val of values) {
+          const added = await ingestFrameString(val);
+          if (added) {
+            flashScanHit();
+            showToast(`已捕获分片 (${state.recvChunks.size}/${state.recvTotal})`);
+          }
+        }
+      } catch (e) {
+        // Ignore transient decode frame errors
+      }
+    }
+    if (state.cameraStream) {
+      state.scanRaf = requestAnimationFrame(scanLoop);
+    }
+  }
+
+  /* =========================================================================
+   * 7. Event Listeners
+   * ========================================================================= */
+  function switchTab(target) {
+    const isSend = target === 'send';
+    tabSend.classList.toggle('active', isSend);
+    tabRecv.classList.toggle('active', !isSend);
+    tabSend.setAttribute('aria-selected', String(isSend));
+    tabRecv.setAttribute('aria-selected', String(!isSend));
+    panelSend.classList.toggle('active', isSend);
+    panelRecv.classList.toggle('active', !isSend);
+    if (isSend) stopCamera();
+    else stopPlayback();
+  }
+
+  tabSend.addEventListener('click', () => switchTab('send'));
+  tabRecv.addEventListener('click', () => switchTab('recv'));
+
+  modeFileBtn.addEventListener('click', () => {
+    state.inputMode = 'file';
+    modeFileBtn.classList.add('active');
+    modeTextBtn.classList.remove('active');
+    fileInputArea.classList.remove('hidden');
+    textInputArea.classList.add('hidden');
+  });
+
+  modeTextBtn.addEventListener('click', () => {
+    state.inputMode = 'text';
+    modeTextBtn.classList.add('active');
+    modeFileBtn.classList.remove('active');
+    textInputArea.classList.remove('hidden');
+    fileInputArea.classList.add('hidden');
+  });
+
+  filePicker.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files[0]) loadFileObject(e.target.files[0]);
+  });
+
+  dropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      loadFileObject(e.dataTransfer.files[0]);
+    }
+  });
+
+  loadSampleBtn.addEventListener('click', () => {
+    loadSampleFile();
+    showToast('已载入示例文件');
+  });
+
+  applyTextBtn.addEventListener('click', () => {
+    const val = textSource.value;
+    if (!val) {
+      showNotice(sendNotice, 'warn', '请先输入要转换的文本内容。');
+      return;
+    }
+    state.fileName = (textFileName.value || 'note.txt').trim();
+    state.rawBytes = new TextEncoder().encode(val);
+    fileNameDisplay.textContent = state.fileName;
+    fileMetaDisplay.textContent = `文本输入 · ${formatBytes(state.rawBytes.length)}`;
+    rebuildFrames();
+    showToast('已生成文本二维码');
+  });
+
+  chunkSizePills.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-opt');
+    if (!btn) return;
+    chunkSizePills.querySelectorAll('.pill-opt').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.chunkSize = parseInt(btn.dataset.size, 10);
+    chunkSizeVal.textContent = state.chunkSize >= 1000 ? '1 KB' : state.chunkSize + ' B';
+    rebuildFrames();
+  });
+
+  eccPills.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-opt');
+    if (!btn) return;
+    eccPills.querySelectorAll('.pill-opt').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.ecc = btn.dataset.ecc;
+    const map = { L: 'L (7%)', M: 'M (15%)', Q: 'Q (25%)', H: 'H (30%)' };
+    eccVal.textContent = map[state.ecc];
+    rebuildFrames();
+  });
+
+  fpsRange.addEventListener('input', () => {
+    state.fps = parseInt(fpsRange.value, 10);
+    fpsVal.textContent = state.fps + ' 帧/秒';
+    if (state.playing) startPlayback();
+    else renderCurrentFrame();
+  });
+
+  gzipToggle.addEventListener('change', () => {
+    state.useGzip = gzipToggle.checked;
+    rebuildFrames();
+  });
+
+  rawTextToggle.addEventListener('change', () => {
+    state.rawTextMode = rawTextToggle.checked;
+    rebuildFrames();
+  });
+
+  prevFrameBtn.addEventListener('click', () => {
+    stopPlayback();
+    if (!state.frames.length) return;
+    state.currentIndex = (state.currentIndex - 1 + state.frames.length) % state.frames.length;
+    renderCurrentFrame();
+  });
+
+  nextFrameBtn.addEventListener('click', () => {
+    stopPlayback();
+    if (!state.frames.length) return;
+    state.currentIndex = (state.currentIndex + 1) % state.frames.length;
+    renderCurrentFrame();
+  });
+
+  playPauseBtn.addEventListener('click', () => {
+    if (state.playing) stopPlayback();
+    else startPlayback();
+  });
+
+  frameSlider.addEventListener('input', () => {
+    stopPlayback();
+    state.currentIndex = parseInt(frameSlider.value, 10) - 1;
+    renderCurrentFrame();
+  });
+
+  fullscreenBtn.addEventListener('click', () => {
+    state.modalOpen = true;
+    qrModal.classList.add('open');
+    renderCurrentFrame();
+  });
+
+  closeModalBtn.addEventListener('click', () => {
+    state.modalOpen = false;
+    qrModal.classList.remove('open');
+  });
+
+  qrModal.addEventListener('click', (e) => {
+    if (e.target === qrModal) {
+      state.modalOpen = false;
+      qrModal.classList.remove('open');
+    }
+  });
+
+  modalPrevBtn.addEventListener('click', () => prevFrameBtn.click());
+  modalNextBtn.addEventListener('click', () => nextFrameBtn.click());
+  modalPlayBtn.addEventListener('click', () => playPauseBtn.click());
+
+  downloadPngBtn.addEventListener('click', () => {
+    if (!state.frames.length) return;
+    const link = document.createElement('a');
+    link.download = `${state.fileName}-qr-${state.currentIndex + 1}of${state.frames.length}.png`;
+    link.href = qrCanvas.toDataURL('image/png');
+    link.click();
+    showToast('已下载当前二维码图片');
+  });
+
+  function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('已复制到剪贴板')).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('已复制到剪贴板');
+    } catch (e) {
+      showToast('复制失败，请手动选中复制');
+    }
+    document.body.removeChild(ta);
+  }
+
+  copyFrameBtn.addEventListener('click', () => {
+    if (!state.frames.length) return;
+    copyTextSafe(state.frames[state.currentIndex]);
+  });
+
+  simulateTransferBtn.addEventListener('click', async () => {
+    if (!state.frames.length) return;
+    const framesCopy = state.frames.slice();
+    switchTab('recv');
+    resetReceiver();
+    for (const f of framesCopy) {
+      await ingestFrameString(f);
+    }
+    showToast(`已模拟接收全部 ${framesCopy.length} 帧并完成校验`);
+  });
+
+  // Receiver events
+  toggleCameraBtn.addEventListener('click', toggleCamera);
+
+  switchCameraBtn.addEventListener('click', async () => {
+    const nextFacing = state.facingMode === 'environment' ? 'user' : 'environment';
+    stopCamera();
+    await startCameraWithFacing(nextFacing);
+  });
+
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      img.src = url;
+    });
+  }
+
+  qrImagePicker.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    if (!state.detector && typeof window.jsQR !== 'function') {
+      showNotice(recvNotice, 'warn', '扫码引擎未就绪，请先联网打开页面或直接粘贴扫码文本。');
+      return;
+    }
+    let count = 0;
+    for (const file of files) {
+      try {
+        let values = [];
+        if (state.detector && typeof createImageBitmap === 'function') {
+          const bmp = await createImageBitmap(file);
+          const codes = await state.detector.detect(bmp);
+          bmp.close();
+          values = codes.map((c) => c.rawValue).filter(Boolean);
+        } else {
+          const img = await loadImageFromFile(file);
+          values = decodeSourceWithJsQR(img, img.naturalWidth, img.naturalHeight);
+        }
+        for (const val of values) {
+          if (await ingestFrameString(val)) count++;
+        }
+      } catch (err) {
+        // Skip unreadable image
+      }
+    }
+    qrImagePicker.value = '';
+    showToast(count > 0 ? `成功识别并合并 ${count} 帧` : '未在图片中识别到新的有效分片');
+  });
+
+  parsePasteBtn.addEventListener('click', async () => {
+    const lines = pasteFramesInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (!lines.length) {
+      showToast('请先粘贴扫码内容');
+      return;
+    }
+    let added = 0;
+    for (const line of lines) {
+      if (await ingestFrameString(line)) added++;
+    }
+    showToast(added > 0 ? `已导入 ${added} 个新分片` : '未发现新的有效分片');
+  });
+
+  clearPasteBtn.addEventListener('click', () => {
+    pasteFramesInput.value = '';
+  });
+
+  resetRecvBtn.addEventListener('click', () => {
+    stopCamera();
+    resetReceiver();
+    showToast('已重置接收会话');
+  });
+
+  downloadRestoredBtn.addEventListener('click', () => {
+    if (!state.restoredBytes) return;
+    const blob = new Blob([state.restoredBytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = state.recvFileName || 'restored.bin';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('正在下载：' + (state.recvFileName || 'restored.bin'));
+  });
+
+  copyRestoredTextBtn.addEventListener('click', () => {
+    if (!state.restoredBytes) return;
+    copyTextSafe(new TextDecoder().decode(state.restoredBytes));
+  });
+
+  /* =========================================================================
+   * 8. Init
+   * ========================================================================= */
+  initBarcodeDetector();
+  loadSampleFile();
+})();
+</script>
+</body>
+</html>
