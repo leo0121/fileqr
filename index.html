@@ -944,6 +944,17 @@
           </label>
         </div>
 
+        <div class="toggle-row">
+          <div>
+            <span class="toggle-text">启用喷泉码模式（LT 防漏帧）</span>
+            <span class="toggle-hint">持续输出编码混合帧，漏扫任意帧也不怕，扫够数量自动还原</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="fountainToggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
         <div class="toggle-row" id="rawTextToggleRow">
           <div>
             <span class="toggle-text">纯文本直出模式（单码）</span>
@@ -1607,6 +1618,166 @@
   }
 
   /* =========================================================================
+   * 2.5 LT Fountain Code (Systematic + On-the-Fly GF(2) Gaussian Elimination)
+   * ========================================================================= */
+  const LT = (function () {
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function hashSeed(sid, dropId) {
+      let h = 2166136261 >>> 0;
+      const str = sid + ':' + dropId;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return h >>> 0;
+    }
+
+    // Deterministic indices for dropId given K blocks and session id
+    function getDropIndices(sid, K, dropId) {
+      if (K <= 1) return [0];
+      if (dropId < K) return [dropId]; // Systematic phase: exact original blocks 0..K-1
+
+      const rng = mulberry32(hashSeed(sid, dropId));
+      // Random Linear Fountain (RLNC over GF(2)): achieves near-optimal ~K+1.6 frame convergence
+      const chosen = [];
+      for (let i = 0; i < K; i++) {
+        if (rng() < 0.5) chosen.push(i);
+      }
+      if (chosen.length === 0) {
+        chosen.push(Math.floor(rng() * K));
+      }
+      return chosen;
+    }
+
+    function splitIntoBlocks(payload, blockSize) {
+      const K = Math.max(1, Math.ceil(payload.length / blockSize));
+      const blocks = [];
+      for (let i = 0; i < K; i++) {
+        const blk = new Uint8Array(blockSize);
+        const start = i * blockSize;
+        const end = Math.min(payload.length, start + blockSize);
+        if (start < payload.length) blk.set(payload.subarray(start, end), 0);
+        blocks.push(blk);
+      }
+      return blocks;
+    }
+
+    function encodeDrop(blocks, sid, dropId) {
+      const K = blocks.length;
+      const blockSize = blocks[0].length;
+      const indices = getDropIndices(sid, K, dropId);
+      const out = new Uint8Array(blockSize);
+      for (let i = 0; i < indices.length; i++) {
+        const src = blocks[indices[i]];
+        for (let b = 0; b < blockSize; b++) out[b] ^= src[b];
+      }
+      return { indices, data: out };
+    }
+
+    // Incremental GF(2) Row-Echelon Decoder: solves as soon as rank === K
+    function createDecoder(K, blockSize, totalLen) {
+      const words = Math.ceil(K / 32);
+      const basisMask = new Array(K).fill(null);
+      const basisData = new Array(K).fill(null);
+      let rank = 0;
+      let totalDrops = 0;
+      let redundantDrops = 0;
+
+      function lowestBit(mask) {
+        for (let w = 0; w < words; w++) {
+          const v = mask[w];
+          if (v !== 0) {
+            const bit = 31 - Math.clz32(v & (-v));
+            return (w << 5) + bit;
+          }
+        }
+        return -1;
+      }
+
+      function addDrop(indices, rawData) {
+        totalDrops++;
+        if (rank >= K) {
+          redundantDrops++;
+          return { added: false, rank, K, complete: true };
+        }
+        const mask = new Uint32Array(words);
+        for (let i = 0; i < indices.length; i++) {
+          const idx = indices[i];
+          mask[idx >>> 5] |= (1 << (idx & 31));
+        }
+        const data = new Uint8Array(blockSize);
+        data.set(rawData.subarray(0, Math.min(rawData.length, blockSize)), 0);
+
+        while (true) {
+          const p = lowestBit(mask);
+          if (p === -1) {
+            redundantDrops++;
+            return { added: false, rank, K, complete: false };
+          }
+          if (!basisMask[p]) {
+            basisMask[p] = mask;
+            basisData[p] = data;
+            rank++;
+            return { added: true, pivot: p, rank, K, complete: rank === K };
+          }
+          const bm = basisMask[p];
+          const bd = basisData[p];
+          for (let w = 0; w < words; w++) mask[w] ^= bm[w];
+          for (let b = 0; b < blockSize; b++) data[b] ^= bd[b];
+        }
+      }
+
+      function solve() {
+        if (rank < K) return null;
+        // Back-substitution from K-1 down to 0
+        const solved = new Array(K);
+        for (let p = K - 1; p >= 0; p--) {
+          const acc = new Uint8Array(basisData[p]);
+          const mask = basisMask[p];
+          for (let j = p + 1; j < K; j++) {
+            if ((mask[j >>> 5] >>> (j & 31)) & 1) {
+              const sj = solved[j];
+              for (let b = 0; b < blockSize; b++) acc[b] ^= sj[b];
+            }
+          }
+          solved[p] = acc;
+        }
+        const out = new Uint8Array(totalLen);
+        let offset = 0;
+        for (let i = 0; i < K && offset < totalLen; i++) {
+          const take = Math.min(blockSize, totalLen - offset);
+          out.set(solved[i].subarray(0, take), offset);
+          offset += take;
+        }
+        return out;
+      }
+
+      function getStatus() {
+        return {
+          rank,
+          K,
+          totalDrops,
+          redundantDrops,
+          filledPivots: basisMask.map((m) => !!m)
+        };
+      }
+
+      return { addDrop, solve, getStatus };
+    }
+
+    return { getDropIndices, splitIntoBlocks, encodeDrop, createDecoder };
+  })();
+
+  /* =========================================================================
    * 3. App State
    * ========================================================================= */
   const MAX_FILE_BYTES = 512 * 1024; // 512 KB cap for smooth browser UX
@@ -1618,11 +1789,19 @@
     ecc: 'M',
     fps: 3,
     useGzip: true,
+    useFountain: true,
     rawTextMode: false,
 
-    frames: [],       // string[]
+    frames: [],       // string[] (sequential mode)
     qrCache: [],      // cached QR objects
     currentIndex: 0,
+    fountainSid: '',
+    fountainBlocks: null,
+    fountainTotalLen: 0,
+    fountainFlags: 'raw',
+    fountainNameB64: '',
+    fountainDropId: 0,
+    fountainActive: false,
     playing: false,
     playTimer: null,
     crc: '--------',
@@ -1637,6 +1816,9 @@
     recvFlags: '',
     recvCrc: '',
     recvChunks: new Map(), // 1-based index -> b64 string
+    recvMode: 'seq',       // 'seq' | 'fountain'
+    recvLtDecoder: null,
+    recvSeenDrops: new Set(),
     restoredBytes: null,
     restoredValid: false,
     cameraStream: null,
@@ -1680,6 +1862,7 @@
   const fpsRange = $('fpsRange');
   const fpsVal = $('fpsVal');
   const gzipToggle = $('gzipToggle');
+  const fountainToggle = $('fountainToggle');
   const rawTextToggle = $('rawTextToggle');
 
   const statOrig = $('statOrig');
@@ -1778,6 +1961,7 @@
 
     // Raw text single-QR mode
     if (state.rawTextMode) {
+      state.fountainActive = false;
       const text = new TextDecoder().decode(raw);
       try {
         const testQr = QR.encodeText(text, state.ecc);
@@ -1808,19 +1992,45 @@
     state.actualCompressed = compressed;
     state.encodedSize = payload.length;
 
-    const b64All = bytesToBase64(payload);
     const sid = genSessionId();
     const flags = compressed ? 'gz' : 'raw';
     const nameB64 = bytesToBase64(new TextEncoder().encode(state.fileName || 'file.bin'));
 
-    // Determine effective base64 chars per frame from chunkSize (bytes -> ~4/3 chars)
+    // Check if Fountain mode should be used (multi-block)
+    const blockSize = Math.max(60, state.chunkSize);
+    const blocks = LT.splitIntoBlocks(payload, blockSize);
+    const useLtNow = state.useFountain && blocks.length > 1;
+
+    state.fountainActive = useLtNow;
+    if (useLtNow) {
+      state.fountainSid = sid;
+      state.fountainBlocks = blocks;
+      state.fountainTotalLen = payload.length;
+      state.fountainFlags = flags;
+      state.fountainNameB64 = nameB64;
+      state.fountainDropId = 0;
+      state.frames = [];
+      statPayload.textContent = formatBytes(payload.length) + (compressed ? ' (gz)' : '');
+      statFrames.textContent = blocks.length + ' 块 (喷泉)';
+
+      if (blocks.length > 120) {
+        showNotice(sendNotice, 'warn', `当前共 ${blocks.length} 个原始块，建议增大单片容量或调低容错等级以缩短扫码时间。`);
+      }
+
+      updatePlaybackUI();
+      renderCurrentFrame();
+      startPlayback();
+      return;
+    }
+
+    // Sequential mode (FQR1) for single-frame or when Fountain is toggled off
+    const b64All = bytesToBase64(payload);
     const b64PerFrame = Math.max(80, Math.floor(state.chunkSize * 1.33));
     const total = Math.max(1, Math.ceil(b64All.length / b64PerFrame));
     const frames = [];
 
     for (let i = 0; i < total; i++) {
       const slice = b64All.slice(i * b64PerFrame, (i + 1) * b64PerFrame);
-      // Include filename on frame 1 and every 5th frame so out-of-order scanning recovers name quickly
       const fnameField = (i === 0 || i % 5 === 0) ? nameB64 : '';
       frames.push(`FQR1|${sid}|${i + 1}/${total}|${flags}|${state.crc}|${fnameField}|${slice}`);
     }
@@ -1830,19 +2040,35 @@
     statFrames.textContent = total + ' 帧';
 
     if (total > 80) {
-      showNotice(sendNotice, 'warn', `当前共 ${total} 帧，扫码耗时较长。建议增大单片容量、开启 Gzip 或适当调低容错等级。`);
+      showNotice(sendNotice, 'warn', `当前共 ${total} 帧，扫码耗时较长。建议开启喷泉码模式、增大单片容量或调低容错等级。`);
     }
 
     updatePlaybackUI();
     renderCurrentFrame();
 
-    // Auto-start playback for multi-frame files
     if (total > 1) {
       startPlayback();
     }
   }
 
+  function buildFountainFrameString(dropId) {
+    const K = state.fountainBlocks.length;
+    const { data } = LT.encodeDrop(state.fountainBlocks, state.fountainSid, dropId);
+    const b64 = bytesToBase64(data);
+    const fnameField = (dropId === 0 || dropId % 4 === 0) ? state.fountainNameB64 : '';
+    return `FQR2|${state.fountainSid}|${dropId}|${K}|${state.fountainTotalLen}|${state.fountainFlags}|${state.crc}|${fnameField}|${b64}`;
+  }
+
+  function getCurrentFrameString() {
+    if (state.fountainActive) return buildFountainFrameString(state.fountainDropId);
+    return state.frames[state.currentIndex] || '';
+  }
+
   function getQrForIndex(idx) {
+    if (state.fountainActive) {
+      const text = buildFountainFrameString(idx);
+      return QR.encodeText(text, state.ecc);
+    }
     if (state.qrCache[idx]) return state.qrCache[idx];
     const qr = QR.encodeText(state.frames[idx], state.ecc);
     state.qrCache[idx] = qr;
@@ -1850,6 +2076,30 @@
   }
 
   function renderCurrentFrame() {
+    if (state.fountainActive) {
+      if (!state.fountainBlocks || !state.fountainBlocks.length) return;
+      const K = state.fountainBlocks.length;
+      const dId = state.fountainDropId;
+      try {
+        const qr = getQrForIndex(dId);
+        QR.drawToCanvas(qr, qrCanvas, 4);
+        const dropType = dId < K ? '原始块' : '喷泉混合';
+        if (state.modalOpen) {
+          QR.drawToCanvas(qr, modalQrCanvas, 4);
+          modalTitle.textContent = `喷泉 #${dId + 1} (${dropType} · 共 ${K} 块) · ${state.fileName}`;
+        }
+        frameBadge.textContent = `喷泉 #${dId + 1} · ${dropType} (${K}块)`;
+        qrVersionInfo.textContent = `QR v${qr.version} (${qr.size}×${qr.size}) · ECC ${state.ecc}`;
+        const estSec = Math.ceil((K * 1.1) / state.fps);
+        qrEstTime.textContent = `预计收齐: ~${estSec} 秒`;
+        frameSlider.value = String((dId % Math.max(K * 2, 1)) + 1);
+      } catch (err) {
+        stopPlayback();
+        showNotice(sendNotice, 'danger', err.message || '生成二维码失败，请尝试减小单片容量。');
+      }
+      return;
+    }
+
     if (!state.frames.length) return;
     const total = state.frames.length;
     const idx = Math.max(0, Math.min(state.currentIndex, total - 1));
@@ -1874,11 +2124,13 @@
   }
 
   function updatePlaybackUI() {
-    const total = state.frames.length;
+    const total = state.fountainActive
+      ? (state.fountainBlocks ? state.fountainBlocks.length * 2 : 1)
+      : state.frames.length;
     frameSlider.min = '1';
     frameSlider.max = String(Math.max(1, total));
-    frameSlider.value = String(state.currentIndex + 1);
-    const multi = total > 1;
+    frameSlider.value = String(state.fountainActive ? ((state.fountainDropId % Math.max(1, total)) + 1) : (state.currentIndex + 1));
+    const multi = state.fountainActive || total > 1;
     prevFrameBtn.disabled = !multi;
     nextFrameBtn.disabled = !multi;
     playPauseBtn.disabled = !multi;
@@ -1893,12 +2145,16 @@
 
   function startPlayback() {
     stopPlayback();
-    if (state.frames.length <= 1) return;
+    if (!state.fountainActive && state.frames.length <= 1) return;
     state.playing = true;
     updatePlaybackUI();
     const interval = Math.max(50, Math.round(1000 / state.fps));
     state.playTimer = setInterval(() => {
-      state.currentIndex = (state.currentIndex + 1) % state.frames.length;
+      if (state.fountainActive) {
+        state.fountainDropId = (state.fountainDropId + 1) % 100000;
+      } else {
+        state.currentIndex = (state.currentIndex + 1) % state.frames.length;
+      }
       renderCurrentFrame();
     }, interval);
   }
@@ -2044,6 +2300,9 @@
     state.recvFlags = '';
     state.recvCrc = '';
     state.recvChunks.clear();
+    state.recvMode = 'seq';
+    state.recvLtDecoder = null;
+    state.recvSeenDrops.clear();
     state.restoredBytes = null;
     state.restoredValid = false;
 
@@ -2063,6 +2322,59 @@
   async function ingestFrameString(rawLine) {
     const line = (rawLine || '').trim();
     if (!line) return false;
+
+    if (line.startsWith('FQR2|')) {
+      // Fountain Code protocol: FQR2|sid|dropId|K|totalLen|flags|crc|nameB64|blockB64
+      const parts = line.split('|');
+      if (parts.length < 9) return false;
+      const [, sid, dropIdStr, kStr, lenStr, flags, crc, nameB64] = parts;
+      const blockB64 = parts.slice(8).join('|');
+      const dropId = parseInt(dropIdStr, 10);
+      const K = parseInt(kStr, 10);
+      const totalLen = parseInt(lenStr, 10);
+      if (!sid || isNaN(dropId) || dropId < 0 || !K || K < 1 || !totalLen) return false;
+
+      if (state.recvSessionId && (state.recvSessionId !== sid || state.recvMode !== 'fountain')) {
+        resetReceiver();
+      }
+      if (state.recvSeenDrops.has(dropId)) return false;
+
+      let blockBytes;
+      try {
+        blockBytes = base64ToBytes(blockB64);
+      } catch (e) {
+        return false;
+      }
+
+      if (!state.recvLtDecoder) {
+        state.recvSessionId = sid;
+        state.recvMode = 'fountain';
+        state.recvTotal = K;
+        state.recvFlags = flags;
+        state.recvCrc = crc;
+        state.recvLtDecoder = LT.createDecoder(K, blockBytes.length, totalLen);
+      }
+
+      if (nameB64) {
+        try {
+          state.recvFileName = new TextDecoder().decode(base64ToBytes(nameB64));
+        } catch (e) {
+          if (!state.recvFileName) state.recvFileName = 'restored.bin';
+        }
+      } else if (!state.recvFileName) {
+        state.recvFileName = 'restored.bin';
+      }
+
+      state.recvSeenDrops.add(dropId);
+      const indices = LT.getDropIndices(sid, K, dropId);
+      const res = state.recvLtDecoder.addDrop(indices, blockBytes);
+      renderReceiverProgress();
+
+      if (res.complete && !state.restoredBytes) {
+        await finalizeFountainReassembly();
+      }
+      return res.added;
+    }
 
     if (!line.startsWith('FQR1|')) {
       // Treat as plain single-QR text
@@ -2119,6 +2431,31 @@
   }
 
   function renderReceiverProgress() {
+    if (state.recvMode === 'fountain' && state.recvLtDecoder) {
+      const st = state.recvLtDecoder.getStatus();
+      recvFileNameEl.textContent = state.recvFileName || '未命名文件';
+      recvMetaEl.textContent = `喷泉码会话 ${state.recvSessionId} · 校验: ${state.recvCrc}`;
+      recvProgressText.textContent = `${st.rank} / ${st.K}`;
+      const pct = st.K ? Math.round((st.rank / st.K) * 100) : 0;
+      recvProgressFill.style.width = pct + '%';
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < st.K; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'chunk-cell' + (st.filledPivots[i] ? ' done' : '');
+        cell.textContent = String(i + 1);
+        frag.appendChild(cell);
+      }
+      chunkGrid.innerHTML = '';
+      chunkGrid.appendChild(frag);
+
+      const remain = st.K - st.rank;
+      recvMissingText.textContent = remain <= 0
+        ? `已解满 (共捕获 ${st.totalDrops} 滴)`
+        : `还需任意 ${remain} 个独立帧 (已扫 ${st.totalDrops} 滴)`;
+      return;
+    }
+
     const total = state.recvTotal;
     const got = state.recvChunks.size;
     recvFileNameEl.textContent = state.recvFileName || '未命名文件';
@@ -2146,6 +2483,31 @@
       recvMissingText.textContent = '缺少帧: ' + missing.join(', ');
     } else {
       recvMissingText.textContent = `还差 ${missing.length} 帧`;
+    }
+  }
+
+  async function finalizeFountainReassembly() {
+    try {
+      let bytes = state.recvLtDecoder.solve();
+      if (!bytes) throw new Error('喷泉码矩阵未满秩');
+      if (state.recvFlags === 'gz') {
+        bytes = await gzipDecompress(bytes);
+      }
+      const actualCrc = crc32Hex(bytes);
+      const ok = actualCrc === state.recvCrc;
+      state.restoredBytes = bytes;
+      state.restoredValid = ok;
+      stopCamera();
+      const st = state.recvLtDecoder.getStatus();
+      showRestoredOutput(
+        bytes,
+        ok,
+        ok
+          ? `喷泉码解码成功！共捕获 ${st.totalDrops} 帧（原始 ${st.K} 块），CRC32 校验通过 (${actualCrc})，体积 ${formatBytes(bytes.length)}。`
+          : `校验不匹配！预期 ${state.recvCrc}，实际 ${actualCrc}，数据可能受损。`
+      );
+    } catch (err) {
+      showNotice(recvResultNotice, 'danger', '喷泉码还原失败：' + (err.message || '解码异常'));
     }
   }
 
@@ -2294,7 +2656,11 @@
           const added = await ingestFrameString(val);
           if (added) {
             flashScanHit();
-            showToast(`已捕获分片 (${state.recvChunks.size}/${state.recvTotal})`);
+            if (navigator.vibrate) { try { navigator.vibrate(25); } catch (ve) {} }
+            const gotNow = state.recvMode === 'fountain' && state.recvLtDecoder
+              ? state.recvLtDecoder.getStatus().rank
+              : state.recvChunks.size;
+            showToast(`已捕获有效帧 (${gotNow}/${state.recvTotal})`);
           }
         }
       } catch (e) {
@@ -2411,6 +2777,11 @@
     rebuildFrames();
   });
 
+  fountainToggle.addEventListener('change', () => {
+    state.useFountain = fountainToggle.checked;
+    rebuildFrames();
+  });
+
   rawTextToggle.addEventListener('change', () => {
     state.rawTextMode = rawTextToggle.checked;
     rebuildFrames();
@@ -2418,6 +2789,11 @@
 
   prevFrameBtn.addEventListener('click', () => {
     stopPlayback();
+    if (state.fountainActive) {
+      state.fountainDropId = Math.max(0, state.fountainDropId - 1);
+      renderCurrentFrame();
+      return;
+    }
     if (!state.frames.length) return;
     state.currentIndex = (state.currentIndex - 1 + state.frames.length) % state.frames.length;
     renderCurrentFrame();
@@ -2425,6 +2801,11 @@
 
   nextFrameBtn.addEventListener('click', () => {
     stopPlayback();
+    if (state.fountainActive) {
+      state.fountainDropId = (state.fountainDropId + 1) % 100000;
+      renderCurrentFrame();
+      return;
+    }
     if (!state.frames.length) return;
     state.currentIndex = (state.currentIndex + 1) % state.frames.length;
     renderCurrentFrame();
@@ -2437,7 +2818,9 @@
 
   frameSlider.addEventListener('input', () => {
     stopPlayback();
-    state.currentIndex = parseInt(frameSlider.value, 10) - 1;
+    const val = parseInt(frameSlider.value, 10) - 1;
+    if (state.fountainActive) state.fountainDropId = Math.max(0, val);
+    else state.currentIndex = val;
     renderCurrentFrame();
   });
 
@@ -2464,14 +2847,17 @@
   modalPlayBtn.addEventListener('click', () => playPauseBtn.click());
 
   downloadPngBtn.addEventListener('click', () => {
-    if (!state.frames.length) return;
-    const qr = getQrForIndex(state.currentIndex);
+    const idx = state.fountainActive ? state.fountainDropId : state.currentIndex;
+    if (!state.fountainActive && !state.frames.length) return;
+    const qr = getQrForIndex(idx);
     const expCanvas = document.createElement('canvas');
     expCanvas.width = 720;
     expCanvas.height = 720;
     QR.drawToCanvas(qr, expCanvas, 4);
     const link = document.createElement('a');
-    link.download = `${state.fileName}-qr-${state.currentIndex + 1}of${state.frames.length}.png`;
+    link.download = state.fountainActive
+      ? `${state.fileName}-fountain-${idx + 1}.png`
+      : `${state.fileName}-qr-${idx + 1}of${state.frames.length}.png`;
     link.href = expCanvas.toDataURL('image/png');
     link.click();
     showToast('已下载高清二维码图片');
@@ -2502,11 +2888,38 @@
   }
 
   copyFrameBtn.addEventListener('click', () => {
-    if (!state.frames.length) return;
-    copyTextSafe(state.frames[state.currentIndex]);
+    const txt = getCurrentFrameString();
+    if (!txt) return;
+    copyTextSafe(txt);
   });
 
   simulateTransferBtn.addEventListener('click', async () => {
+    if (state.fountainActive && state.fountainBlocks) {
+      const K = state.fountainBlocks.length;
+      // Simulate ~35% packet loss on original blocks, then feed fountain drops until solved
+      const dropsToSend = [];
+      let dropId = 0;
+      let skipped = 0;
+      while (dropsToSend.length < K * 3 + 10) {
+        // Deliberately drop ~35% of the systematic frames to prove lossless fountain recovery
+        if (dropId < K && dropId % 3 === 1) {
+          skipped++;
+          dropId++;
+          continue;
+        }
+        dropsToSend.push(buildFountainFrameString(dropId));
+        dropId++;
+      }
+      switchTab('recv');
+      resetReceiver();
+      for (const f of dropsToSend) {
+        await ingestFrameString(f);
+        if (state.restoredBytes) break;
+      }
+      showToast(`已模拟丢包 ${skipped} 帧并通过喷泉码完整还原！`);
+      return;
+    }
+
     if (!state.frames.length) return;
     const framesCopy = state.frames.slice();
     switchTab('recv');
