@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>FileQR · 跨平台文件转二维码工具</title>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s);"></script>
 <style>
   :root {
     --bg: #f8fafc;
@@ -901,11 +901,11 @@
           <div class="ctrl-group">
             <div class="ctrl-label">
               <span>单片数据容量</span>
-              <span class="ctrl-val" id="chunkSizeVal">350 B</span>
+              <span class="ctrl-val" id="chunkSizeVal">150 B</span>
             </div>
             <div class="pill-row" id="chunkSizePills">
-              <button type="button" class="pill-opt" data-size="150">150B</button>
-              <button type="button" class="pill-opt active" data-size="350">350B</button>
+              <button type="button" class="pill-opt active" data-size="150">150B</button>
+              <button type="button" class="pill-opt" data-size="350">350B</button>
               <button type="button" class="pill-opt" data-size="600">600B</button>
               <button type="button" class="pill-opt" data-size="1000">1KB</button>
             </div>
@@ -928,9 +928,9 @@
         <div class="ctrl-group" style="margin-top: 12px;">
           <div class="ctrl-label">
             <span>动态轮播速度</span>
-            <span class="ctrl-val" id="fpsVal">5 帧/秒</span>
+            <span class="ctrl-val" id="fpsVal">3 帧/秒</span>
           </div>
-          <input type="range" id="fpsRange" min="1" max="15" value="5" />
+          <input type="range" id="fpsRange" min="1" max="15" value="3" />
         </div>
 
         <div class="toggle-row">
@@ -1031,6 +1031,8 @@
           <div class="scan-guide" id="scanGuide"></div>
           <div class="video-placeholder" id="videoPlaceholder">点击下方“开启摄像头扫码”，或上传二维码图片 / 粘贴扫码文本</div>
         </div>
+
+        <div id="scanDiagBar" style="font-size: 11.5px; font-family: var(--font-mono); color: var(--text-soft); margin: -6px 0 10px; min-height: 16px;"></div>
 
         <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;">
           <button type="button" class="btn btn-primary btn-sm" id="toggleCameraBtn">开启摄像头扫码</button>
@@ -1612,9 +1614,9 @@
     inputMode: 'file', // 'file' | 'text'
     fileName: 'sample-config.json',
     rawBytes: new Uint8Array(0),
-    chunkSize: 350,
+    chunkSize: 150,
     ecc: 'M',
-    fps: 5,
+    fps: 3,
     useGzip: true,
     rawTextMode: false,
 
@@ -1644,7 +1646,8 @@
     facingMode: 'environment',
     scanCanvas: null,
     scanCtx: null,
-    lastScanTs: 0
+    lastScanTs: 0,
+    scanFrameCount: 0
   };
 
   /* =========================================================================
@@ -1711,6 +1714,7 @@
   const videoBox = $('videoBox');
   const cameraVideo = $('cameraVideo');
   const scanGuide = $('scanGuide');
+  const scanDiagBar = $('scanDiagBar');
   const toggleCameraBtn = $('toggleCameraBtn');
   const switchCameraBtn = $('switchCameraBtn');
   const qrImagePicker = $('qrImagePicker');
@@ -1986,20 +1990,51 @@
     setTimeout(() => scanGuide.classList.remove('hit'), 180);
   }
 
-  function decodeSourceWithJsQR(source, srcWidth, srcHeight) {
-    if (typeof window.jsQR !== 'function' || !srcWidth || !srcHeight) return [];
-    const maxDim = 640;
-    const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
-    const w = Math.max(1, Math.round(srcWidth * scale));
-    const h = Math.max(1, Math.round(srcHeight * scale));
+  function runJsQROnRegion(source, sx, sy, sw, sh, targetMax, inversion) {
+    if (typeof window.jsQR !== 'function' || sw <= 0 || sh <= 0) return null;
+    const scale = Math.min(1, targetMax / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
     if (state.scanCanvas.width !== w || state.scanCanvas.height !== h) {
       state.scanCanvas.width = w;
       state.scanCanvas.height = h;
     }
-    state.scanCtx.drawImage(source, 0, 0, w, h);
+    state.scanCtx.drawImage(source, sx, sy, sw, sh, 0, 0, w, h);
     const imgData = state.scanCtx.getImageData(0, 0, w, h);
-    const code = window.jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
-    return code && code.data ? [code.data] : [];
+    const code = window.jsQR(imgData.data, w, h, { inversionAttempts: inversion || 'attemptBoth' });
+    return code && code.data ? code.data : null;
+  }
+
+  function decodeSourceWithJsQR(source, srcWidth, srcHeight, isStillImage) {
+    if (typeof window.jsQR !== 'function' || !srcWidth || !srcHeight) return [];
+    const inv = isStillImage ? 'attemptBoth' : 'dontInvert';
+
+    if (isStillImage) {
+      // Try multiple scales & center crop for phone photos (handles moire & small QR in 12MP photos)
+      const tries = [
+        [0, 0, srcWidth, srcHeight, 1400],
+        [Math.round(srcWidth * 0.15), Math.round(srcHeight * 0.15), Math.round(srcWidth * 0.7), Math.round(srcHeight * 0.7), 1000],
+        [0, 0, srcWidth, srcHeight, 800],
+        [0, 0, srcWidth, srcHeight, 480]
+      ];
+      for (const [sx, sy, sw, sh, maxD] of tries) {
+        const res = runJsQROnRegion(source, sx, sy, sw, sh, maxD, inv);
+        if (res) return [res];
+      }
+      return [];
+    }
+
+    // Live camera: alternate between high-res center crop (matching scan guide) and full frame
+    const useCenter = (state.scanFrameCount % 2 === 0);
+    if (useCenter) {
+      const side = Math.min(srcWidth, srcHeight) * 0.72;
+      const sx = Math.round((srcWidth - side) / 2);
+      const sy = Math.round((srcHeight - side) / 2);
+      const res = runJsQROnRegion(source, sx, sy, Math.round(side), Math.round(side), 800, inv);
+      if (res) return [res];
+    }
+    const fullRes = runJsQROnRegion(source, 0, 0, srcWidth, srcHeight, 900, inv);
+    return fullRes ? [fullRes] : [];
   }
 
   function resetReceiver() {
@@ -2225,22 +2260,35 @@
     videoBox.classList.remove('streaming');
     toggleCameraBtn.textContent = '开启摄像头扫码';
     switchCameraBtn.classList.add('hidden');
+    scanDiagBar.textContent = '';
+    state.scanFrameCount = 0;
   }
 
   async function scanLoop(ts) {
     if (!state.cameraStream) return;
     const now = ts || performance.now();
-    // Throttle jsQR to ~15 FPS for smooth battery/CPU usage on iPhone & Windows
-    const minInterval = state.detector ? 40 : 65;
+    const minInterval = state.detector ? 70 : 90;
     if (cameraVideo.readyState >= 2 && cameraVideo.videoWidth > 0 && now - state.lastScanTs >= minInterval) {
       state.lastScanTs = now;
+      state.scanFrameCount++;
+      const hasJsQR = typeof window.jsQR === 'function';
+      const engineLabel = state.detector && hasJsQR ? '原生+jsQR双引擎' : (state.detector ? '原生引擎' : 'jsQR引擎');
+      if (state.scanFrameCount % 4 === 1) {
+        scanDiagBar.textContent = `扫描中 · ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · ${engineLabel} · 已检测 ${state.scanFrameCount} 帧`;
+      }
       try {
         let values = [];
         if (state.detector) {
-          const codes = await state.detector.detect(cameraVideo);
-          values = codes.map((c) => c.rawValue).filter(Boolean);
-        } else if (typeof window.jsQR === 'function') {
-          values = decodeSourceWithJsQR(cameraVideo, cameraVideo.videoWidth, cameraVideo.videoHeight);
+          try {
+            const codes = await state.detector.detect(cameraVideo);
+            values = codes.map((c) => c.rawValue).filter(Boolean);
+          } catch (e) {
+            values = [];
+          }
+        }
+        // Always fall back to jsQR if native detector returned nothing
+        if (!values.length && hasJsQR) {
+          values = decodeSourceWithJsQR(cameraVideo, cameraVideo.videoWidth, cameraVideo.videoHeight, false);
         }
         for (const val of values) {
           const added = await ingestFrameString(val);
@@ -2417,11 +2465,16 @@
 
   downloadPngBtn.addEventListener('click', () => {
     if (!state.frames.length) return;
+    const qr = getQrForIndex(state.currentIndex);
+    const expCanvas = document.createElement('canvas');
+    expCanvas.width = 720;
+    expCanvas.height = 720;
+    QR.drawToCanvas(qr, expCanvas, 4);
     const link = document.createElement('a');
     link.download = `${state.fileName}-qr-${state.currentIndex + 1}of${state.frames.length}.png`;
-    link.href = qrCanvas.toDataURL('image/png');
+    link.href = expCanvas.toDataURL('image/png');
     link.click();
-    showToast('已下载当前二维码图片');
+    showToast('已下载高清二维码图片');
   });
 
   function copyTextSafe(text) {
@@ -2492,32 +2545,53 @@
   qrImagePicker.addEventListener('change', async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    if (!state.detector && typeof window.jsQR !== 'function') {
-      showNotice(recvNotice, 'warn', '扫码引擎未就绪，请先联网打开页面或直接粘贴扫码文本。');
+    const hasJsQR = typeof window.jsQR === 'function';
+    if (!state.detector && !hasJsQR) {
+      showNotice(recvNotice, 'warn', '扫码引擎未就绪（jsQR 脚本尚未加载成功），请检查网络或直接粘贴扫码文本。');
+      qrImagePicker.value = '';
       return;
     }
-    let count = 0;
+    let addedCount = 0;
+    let decodedCount = 0;
+    let duplicateCount = 0;
     for (const file of files) {
       try {
         let values = [];
         if (state.detector && typeof createImageBitmap === 'function') {
-          const bmp = await createImageBitmap(file);
-          const codes = await state.detector.detect(bmp);
-          bmp.close();
-          values = codes.map((c) => c.rawValue).filter(Boolean);
-        } else {
+          try {
+            const bmp = await createImageBitmap(file);
+            const codes = await state.detector.detect(bmp);
+            bmp.close();
+            values = codes.map((c) => c.rawValue).filter(Boolean);
+          } catch (detErr) {
+            values = [];
+          }
+        }
+        if (!values.length && hasJsQR) {
           const img = await loadImageFromFile(file);
-          values = decodeSourceWithJsQR(img, img.naturalWidth, img.naturalHeight);
+          values = decodeSourceWithJsQR(img, img.naturalWidth, img.naturalHeight, true);
         }
         for (const val of values) {
-          if (await ingestFrameString(val)) count++;
+          decodedCount++;
+          if (await ingestFrameString(val)) addedCount++;
+          else duplicateCount++;
         }
       } catch (err) {
         // Skip unreadable image
       }
     }
     qrImagePicker.value = '';
-    showToast(count > 0 ? `成功识别并合并 ${count} 帧` : '未在图片中识别到新的有效分片');
+    if (addedCount > 0) {
+      showNotice(recvNotice, 'success', `已从图片中识别并合并 ${addedCount} 个新分片。`);
+      showToast(`成功识别并合并 ${addedCount} 帧`);
+    } else if (decodedCount > 0 && duplicateCount > 0) {
+      showNotice(recvNotice, 'info', '图片中的二维码已识别，但该分片已经接收过（重复帧）。');
+      showToast('该分片已接收过');
+    } else {
+      const engines = [state.detector ? '原生引擎' : '', hasJsQR ? 'jsQR多尺度' : ''].filter(Boolean).join('+');
+      showNotice(recvNotice, 'warn', `未在图片中检测到二维码（已尝试 ${engines}）。建议发送端调小单片容量为 100B/150B 并避开屏幕反光重拍。`);
+      showToast('未检测到二维码，请降低密度或重拍');
+    }
   });
 
   parsePasteBtn.addEventListener('click', async () => {
